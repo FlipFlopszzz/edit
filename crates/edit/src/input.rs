@@ -592,3 +592,32 @@ impl<'input> Stream<'_, '_, 'input> {
         modifiers
     }
 }
+
+/// Editor-related shortcuts for use by the textarea component.
+/// This struct contains the final resolved shortcuts (user overrides or defaults)
+/// for all editing operations that need to be handled by the textarea.
+#[derive(Clone, Copy)]
+pub struct EditorShortcuts {
+    pub undo: InputKey,
+    pub redo: InputKey,
+    pub cut: InputKey,
+    pub copy: InputKey,
+    pub paste: InputKey,
+    pub select_all: InputKey,
+    pub word_wrap: InputKey,
+}
+
+impl EditorShortcuts {
+    /// Create with default hardcoded shortcuts (for testing or fallback)
+    pub fn defaults() -> Self {
+        Self {
+            undo: kbmod::CTRL | vk::Z,
+            redo: kbmod::CTRL | vk::Y,
+            cut: kbmod::CTRL | vk::X,
+            copy: kbmod::CTRL | vk::C,
+            paste: kbmod::CTRL | vk::V,
+            select_all: kbmod::CTRL | vk::A,
+            word_wrap: kbmod::ALT | vk::Z,
+        }
+    }
+}

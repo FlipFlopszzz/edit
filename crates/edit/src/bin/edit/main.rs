@@ -22,7 +22,7 @@ use draw_menubar::*;
 use draw_statusbar::*;
 use edit::framebuffer::{self, IndexedColor};
 use edit::helpers::*;
-use edit::input::{self, kbmod, vk};
+use edit::input;
 use edit::oklab::StraightRgba;
 use edit::tui::*;
 use edit::vt::{self, Token};
@@ -33,7 +33,7 @@ use stdext::arena::{self, Arena, scratch_arena};
 use stdext::arena_format;
 use stdext::collections::{BString, BVec};
 
-use crate::settings::Settings;
+use crate::settings::{Settings, ShortcutAction};
 
 #[cfg(target_pointer_width = "32")]
 const SCRATCH_ARENA_CAPACITY: usize = 128 * MEBI;
@@ -107,6 +107,7 @@ fn run() -> apperr::Result<()> {
         alt: loc(LocId::Alt),
         shift: loc(LocId::Shift),
     });
+    tui.setup_editor_shortcuts(Settings::editor_shortcuts());
     tui.set_floater_default_bg(floater_bg);
     tui.set_floater_default_fg(floater_fg);
     tui.set_modal_default_bg(floater_bg);
@@ -312,7 +313,105 @@ fn print_version() {
     sys::write_stdout(concat!("edit version ", env!("CARGO_PKG_VERSION"), "\n"));
 }
 
+/// Check if a key is a global shortcut that should be handled before textarea.
+/// Returns true if the key was handled and input should be consumed.
+fn handle_global_shortcuts(ctx: &mut Context, state: &mut State) -> bool {
+    let Some(key) = ctx.keyboard_input() else {
+        return false;
+    };
+
+    let handled = if key == Settings::shortcut(ShortcutAction::FileNew) {
+        draw_add_untitled_document(ctx, state);
+        true
+    } else if key == Settings::shortcut(ShortcutAction::FileOpen) {
+        state.wants_file_picker = StateFilePicker::Open;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::FileSave) {
+        state.wants_save = true;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::FileSaveAs) {
+        state.wants_file_picker = StateFilePicker::SaveAs;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::FileClose) {
+        state.wants_close = true;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::ViewGoToFile) {
+        state.wants_go_to_file = true;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::FileExit) {
+        state.wants_exit = true;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::ViewGoToLine) {
+        state.wants_goto = true;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::EditFind)
+        && state.wants_search.kind != StateSearchKind::Disabled
+    {
+        state.wants_search.kind = StateSearchKind::Search;
+        state.wants_search.focus = true;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::EditReplace)
+        && state.wants_search.kind != StateSearchKind::Disabled
+    {
+        state.wants_search.kind = StateSearchKind::Replace;
+        state.wants_search.focus = true;
+        true
+    } else if key == Settings::shortcut(ShortcutAction::EditFindNext) {
+        search_execute(ctx, state, SearchAction::Search);
+        true
+    } else if let Some(doc) = state.documents.active()
+        && key == Settings::shortcut(ShortcutAction::EditUndo)
+    {
+        doc.buffer.borrow_mut().undo();
+        true
+    } else if let Some(doc) = state.documents.active()
+        && key == Settings::shortcut(ShortcutAction::EditRedo)
+    {
+        doc.buffer.borrow_mut().redo();
+        true
+    } else if let Some(doc) = state.documents.active()
+        && key == Settings::shortcut(ShortcutAction::EditCut)
+    {
+        doc.buffer.borrow_mut().cut(ctx.clipboard_mut());
+        true
+    } else if let Some(doc) = state.documents.active()
+        && key == Settings::shortcut(ShortcutAction::EditCopy)
+    {
+        doc.buffer.borrow_mut().copy(ctx.clipboard_mut());
+        true
+    } else if let Some(doc) = state.documents.active()
+        && key == Settings::shortcut(ShortcutAction::EditPaste)
+    {
+        doc.buffer.borrow_mut().paste(ctx.clipboard_ref());
+        true
+    } else if let Some(doc) = state.documents.active()
+        && key == Settings::shortcut(ShortcutAction::EditSelectAll)
+    {
+        doc.buffer.borrow_mut().select_all();
+        true
+    } else if let Some(doc) = state.documents.active()
+        && key == Settings::shortcut(ShortcutAction::ViewWordWrap)
+    {
+        let word_wrap = doc.buffer.borrow().is_word_wrap_enabled();
+        doc.buffer.borrow_mut().set_word_wrap(!word_wrap);
+        true
+    } else {
+        false
+    };
+
+    if handled {
+        ctx.needs_rerender();
+        ctx.set_input_consumed();
+    }
+    handled
+}
+
 fn draw(ctx: &mut Context, state: &mut State) {
+    // Handle global shortcuts first, before textarea gets a chance to consume them.
+    // This ensures that user-configured shortcuts (like Ctrl+H for replace)
+    // work even if they overlap with textarea's default bindings.
+    handle_global_shortcuts(ctx, state);
+
     draw_menubar(ctx, state);
     draw_editor(ctx, state);
     draw_statusbar(ctx, state);
@@ -349,44 +448,6 @@ fn draw(ctx: &mut Context, state: &mut State) {
     }
     if state.error_log_count != 0 {
         draw_error_log(ctx, state);
-    }
-
-    if let Some(key) = ctx.keyboard_input() {
-        // Shortcuts that are not handled as part of the textarea, etc.
-
-        if key == kbmod::CTRL | vk::N {
-            draw_add_untitled_document(ctx, state);
-        } else if key == kbmod::CTRL | vk::O {
-            state.wants_file_picker = StateFilePicker::Open;
-        } else if key == kbmod::CTRL | vk::S {
-            state.wants_save = true;
-        } else if key == kbmod::CTRL_SHIFT | vk::S {
-            state.wants_file_picker = StateFilePicker::SaveAs;
-        } else if key == kbmod::CTRL | vk::W {
-            state.wants_close = true;
-        } else if key == kbmod::CTRL | vk::P {
-            state.wants_go_to_file = true;
-        } else if key == kbmod::CTRL | vk::Q {
-            state.wants_exit = true;
-        } else if key == kbmod::CTRL | vk::G {
-            state.wants_goto = true;
-        } else if key == kbmod::CTRL | vk::F && state.wants_search.kind != StateSearchKind::Disabled
-        {
-            state.wants_search.kind = StateSearchKind::Search;
-            state.wants_search.focus = true;
-        } else if key == kbmod::CTRL | vk::R && state.wants_search.kind != StateSearchKind::Disabled
-        {
-            state.wants_search.kind = StateSearchKind::Replace;
-            state.wants_search.focus = true;
-        } else if key == vk::F3 {
-            search_execute(ctx, state, SearchAction::Search);
-        } else {
-            return;
-        }
-
-        // All of the above shortcuts happen to require a rerender.
-        ctx.needs_rerender();
-        ctx.set_input_consumed();
     }
 }
 

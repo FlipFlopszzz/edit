@@ -158,7 +158,7 @@ use crate::document::WriteableDocument;
 use crate::framebuffer::{Attributes, Framebuffer, INDEXED_COLORS_COUNT, IndexedColor};
 use crate::hash::*;
 use crate::helpers::*;
-use crate::input::{InputKeyMod, kbmod, vk};
+use crate::input::{EditorShortcuts, InputKeyMod, kbmod, vk};
 use crate::oklab::StraightRgba;
 use crate::{input, simd, unicode};
 
@@ -367,6 +367,9 @@ pub struct Tui {
     /// The clipboard contents.
     clipboard: Clipboard,
 
+    /// Editor shortcuts configuration (for customizable key bindings)
+    editor_shortcuts: EditorShortcuts,
+
     settling_have: i32,
     settling_want: i32,
     read_timeout: time::Duration,
@@ -417,6 +420,8 @@ impl Tui {
 
             clipboard: Default::default(),
 
+            editor_shortcuts: EditorShortcuts::defaults(),
+
             settling_have: 0,
             settling_want: 0,
             read_timeout: time::Duration::MAX,
@@ -434,6 +439,12 @@ impl Tui {
     /// Set up translations for Ctrl/Alt/Shift modifiers.
     pub fn setup_modifier_translations(&mut self, translations: ModifierTranslations) {
         self.modifier_translations = translations;
+    }
+
+    /// Set the editor shortcuts configuration.
+    /// This allows customizing key bindings for textarea editing operations.
+    pub fn setup_editor_shortcuts(&mut self, shortcuts: EditorShortcuts) {
+        self.editor_shortcuts = shortcuts;
     }
 
     /// Set the default background color for floaters (dropdowns, etc.).
@@ -2217,6 +2228,20 @@ impl<'a> Context<'a, '_> {
         dirty
     }
 
+    /// Check if a key input is overridden by any configured editor shortcut.
+    /// Used to determine if default behaviors (like Ctrl+H for delete word back)
+    /// should be skipped because the key is configured for another action.
+    fn is_key_overridden_by_editor_shortcuts(&self, input: InputKey) -> bool {
+        let shortcuts = &self.tui.editor_shortcuts;
+        input == shortcuts.undo
+            || input == shortcuts.redo
+            || input == shortcuts.cut
+            || input == shortcuts.copy
+            || input == shortcuts.paste
+            || input == shortcuts.select_all
+            || input == shortcuts.word_wrap
+    }
+
     fn textarea_handle_input(
         &mut self,
         tc: &mut TextareaContent,
@@ -2677,10 +2702,15 @@ impl<'a> Context<'a, '_> {
                     kbmod::CTRL => tb.delete(CursorMovement::Word, 1),
                     _ => tb.delete(CursorMovement::Grapheme, 1),
                 },
-                vk::A => match modifiers {
-                    kbmod::CTRL => tb.select_all(),
-                    _ => return false,
-                },
+                _ if *input == self.tui.editor_shortcuts.select_all => tb.select_all(),
+                _ if *input == self.tui.editor_shortcuts.cut => tb.cut(self.clipboard_mut()),
+                _ if *input == self.tui.editor_shortcuts.copy => tb.copy(self.clipboard_mut()),
+                _ if *input == self.tui.editor_shortcuts.paste => tb.paste(self.clipboard_ref()),
+                _ if *input == self.tui.editor_shortcuts.undo => tb.undo(),
+                _ if *input == self.tui.editor_shortcuts.redo => tb.redo(),
+                _ if *input == self.tui.editor_shortcuts.word_wrap => {
+                    tb.set_word_wrap(!tb.is_word_wrap_enabled())
+                }
                 vk::B => match modifiers {
                     kbmod::ALT if cfg!(any(target_os = "macos", target_os = "ios")) => {
                         // On macOS, terminals commonly emit the Emacs style
@@ -2697,36 +2727,18 @@ impl<'a> Context<'a, '_> {
                     }
                     _ => return false,
                 },
-                vk::H => match modifiers {
-                    kbmod::CTRL => tb.delete(CursorMovement::Word, -1),
-                    _ => return false,
-                },
-                vk::L => match modifiers {
-                    kbmod::CTRL => tb.select_line(),
-                    _ => return false,
-                },
-                vk::X => match modifiers {
-                    kbmod::CTRL => tb.cut(self.clipboard_mut()),
-                    _ => return false,
-                },
-                vk::C => match modifiers {
-                    kbmod::CTRL => tb.copy(self.clipboard_mut()),
-                    _ => return false,
-                },
-                vk::V => match modifiers {
-                    kbmod::CTRL => tb.paste(self.clipboard_ref()),
-                    _ => return false,
-                },
-                vk::Y => match modifiers {
-                    kbmod::CTRL => tb.redo(),
-                    _ => return false,
-                },
-                vk::Z => match modifiers {
-                    kbmod::CTRL => tb.undo(),
-                    kbmod::CTRL_SHIFT => tb.redo(),
-                    kbmod::ALT => tb.set_word_wrap(!tb.is_word_wrap_enabled()),
-                    _ => return false,
-                },
+                vk::H
+                    if modifiers == kbmod::CTRL
+                        && !self.is_key_overridden_by_editor_shortcuts(*input) =>
+                {
+                    tb.delete(CursorMovement::Word, -1)
+                }
+                vk::L
+                    if modifiers == kbmod::CTRL
+                        && !self.is_key_overridden_by_editor_shortcuts(*input) =>
+                {
+                    tb.select_line()
+                }
                 _ => return false,
             }
 

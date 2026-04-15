@@ -2,12 +2,12 @@
 // Licensed under the MIT License.
 
 use edit::helpers::*;
-use edit::input::{kbmod, vk};
+use edit::input::vk;
 use edit::tui::*;
 use stdext::arena_format;
 
 use crate::localization::*;
-use crate::settings::Settings;
+use crate::settings::{Settings, ShortcutAction};
 use crate::state::*;
 
 pub fn draw_menubar(ctx: &mut Context, state: &mut State) {
@@ -39,17 +39,33 @@ pub fn draw_menubar(ctx: &mut Context, state: &mut State) {
 }
 
 fn draw_menu_file(ctx: &mut Context, state: &mut State) {
-    if ctx.menubar_menu_button(loc(LocId::FileNew), 'N', kbmod::CTRL | vk::N) {
+    if ctx.menubar_menu_button(
+        loc(LocId::FileNew),
+        'N',
+        Settings::shortcut(ShortcutAction::FileNew),
+    ) {
         draw_add_untitled_document(ctx, state);
     }
-    if ctx.menubar_menu_button(loc(LocId::FileOpen), 'O', kbmod::CTRL | vk::O) {
+    if ctx.menubar_menu_button(
+        loc(LocId::FileOpen),
+        'O',
+        Settings::shortcut(ShortcutAction::FileOpen),
+    ) {
         state.wants_file_picker = StateFilePicker::Open;
     }
     if state.documents.active().is_some() {
-        if ctx.menubar_menu_button(loc(LocId::FileSave), 'S', kbmod::CTRL | vk::S) {
+        if ctx.menubar_menu_button(
+            loc(LocId::FileSave),
+            'S',
+            Settings::shortcut(ShortcutAction::FileSave),
+        ) {
             state.wants_save = true;
         }
-        if ctx.menubar_menu_button(loc(LocId::FileSaveAs), 'A', vk::NULL) {
+        if ctx.menubar_menu_button(
+            loc(LocId::FileSaveAs),
+            'A',
+            Settings::shortcut(ShortcutAction::FileSaveAs),
+        ) {
             state.wants_file_picker = StateFilePicker::SaveAs;
         }
     }
@@ -70,11 +86,19 @@ fn draw_menu_file(ctx: &mut Context, state: &mut State) {
         }
     }
     if state.documents.active().is_some()
-        && ctx.menubar_menu_button(loc(LocId::FileClose), 'C', kbmod::CTRL | vk::W)
+        && ctx.menubar_menu_button(
+            loc(LocId::FileClose),
+            'C',
+            Settings::shortcut(ShortcutAction::FileClose),
+        )
     {
         state.wants_close = true;
     }
-    if ctx.menubar_menu_button(loc(LocId::FileExit), 'X', kbmod::CTRL | vk::Q) {
+    if ctx.menubar_menu_button(
+        loc(LocId::FileExit),
+        'X',
+        Settings::shortcut(ShortcutAction::FileExit),
+    ) {
         state.wants_exit = true;
     }
     ctx.menubar_menu_end();
@@ -84,37 +108,69 @@ fn draw_menu_edit(ctx: &mut Context, state: &mut State) {
     let doc = state.documents.active().unwrap();
     let mut tb = doc.buffer.borrow_mut();
 
-    if ctx.menubar_menu_button(loc(LocId::EditUndo), 'U', kbmod::CTRL | vk::Z) {
+    if ctx.menubar_menu_button(
+        loc(LocId::EditUndo),
+        'U',
+        Settings::shortcut(ShortcutAction::EditUndo),
+    ) {
         tb.undo();
         ctx.needs_rerender();
     }
-    if ctx.menubar_menu_button(loc(LocId::EditRedo), 'R', kbmod::CTRL | vk::Y) {
+    if ctx.menubar_menu_button(
+        loc(LocId::EditRedo),
+        'R',
+        Settings::shortcut(ShortcutAction::EditRedo),
+    ) {
         tb.redo();
         ctx.needs_rerender();
     }
-    if ctx.menubar_menu_button(loc(LocId::EditCut), 'T', kbmod::CTRL | vk::X) {
+    if ctx.menubar_menu_button(
+        loc(LocId::EditCut),
+        'T',
+        Settings::shortcut(ShortcutAction::EditCut),
+    ) {
         tb.cut(ctx.clipboard_mut());
         ctx.needs_rerender();
     }
-    if ctx.menubar_menu_button(loc(LocId::EditCopy), 'C', kbmod::CTRL | vk::C) {
+    if ctx.menubar_menu_button(
+        loc(LocId::EditCopy),
+        'C',
+        Settings::shortcut(ShortcutAction::EditCopy),
+    ) {
         tb.copy(ctx.clipboard_mut());
         ctx.needs_rerender();
     }
-    if ctx.menubar_menu_button(loc(LocId::EditPaste), 'P', kbmod::CTRL | vk::V) {
+    if ctx.menubar_menu_button(
+        loc(LocId::EditPaste),
+        'P',
+        Settings::shortcut(ShortcutAction::EditPaste),
+    ) {
         tb.paste(ctx.clipboard_ref());
         ctx.needs_rerender();
     }
     if state.wants_search.kind != StateSearchKind::Disabled {
-        if ctx.menubar_menu_button(loc(LocId::EditFind), 'F', kbmod::CTRL | vk::F) {
+        if ctx.menubar_menu_button(
+            loc(LocId::EditFind),
+            'F',
+            Settings::shortcut(ShortcutAction::EditFind),
+        ) {
             state.wants_search.kind = StateSearchKind::Search;
             state.wants_search.focus = true;
         }
-        if ctx.menubar_menu_button(loc(LocId::EditReplace), 'L', kbmod::CTRL | vk::R) {
+        if ctx.menubar_menu_button(
+            loc(LocId::EditReplace),
+            'L',
+            Settings::shortcut(ShortcutAction::EditReplace),
+        ) {
             state.wants_search.kind = StateSearchKind::Replace;
             state.wants_search.focus = true;
         }
     }
-    if ctx.menubar_menu_button(loc(LocId::EditSelectAll), 'A', kbmod::CTRL | vk::A) {
+    if ctx.menubar_menu_button(
+        loc(LocId::EditSelectAll),
+        'A',
+        Settings::shortcut(ShortcutAction::EditSelectAll),
+    ) {
         tb.select_all();
         ctx.needs_rerender();
     }
@@ -130,13 +186,26 @@ fn draw_menu_view(ctx: &mut Context, state: &mut State) {
         if ctx.menubar_menu_button(loc(LocId::ViewFocusStatusbar), 'S', vk::NULL) {
             state.wants_statusbar_focus = true;
         }
-        if ctx.menubar_menu_button(loc(LocId::ViewGoToFile), 'F', kbmod::CTRL | vk::P) {
+        if ctx.menubar_menu_button(
+            loc(LocId::ViewGoToFile),
+            'F',
+            Settings::shortcut(ShortcutAction::ViewGoToFile),
+        ) {
             state.wants_go_to_file = true;
         }
-        if ctx.menubar_menu_button(loc(LocId::FileGoto), 'G', kbmod::CTRL | vk::G) {
+        if ctx.menubar_menu_button(
+            loc(LocId::FileGoto),
+            'G',
+            Settings::shortcut(ShortcutAction::ViewGoToLine),
+        ) {
             state.wants_goto = true;
         }
-        if ctx.menubar_menu_checkbox(loc(LocId::ViewWordWrap), 'W', kbmod::ALT | vk::Z, word_wrap) {
+        if ctx.menubar_menu_checkbox(
+            loc(LocId::ViewWordWrap),
+            'W',
+            Settings::shortcut(ShortcutAction::ViewWordWrap),
+            word_wrap,
+        ) {
             tb.set_word_wrap(!word_wrap);
             ctx.needs_rerender();
         }
