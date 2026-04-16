@@ -296,6 +296,41 @@ impl Default for ButtonStyle {
     }
 }
 
+/// Bitmask for auto-pair characters.
+#[derive(Clone, Copy, Debug)]
+pub struct AutoPairCharacters {
+    pub quote: bool,
+    pub single_quote: bool,
+    pub backtick: bool,
+    pub paren: bool,
+    pub bracket: bool,
+    pub brace: bool,
+}
+
+impl AutoPairCharacters {
+    pub const fn all() -> Self {
+        Self {
+            quote: true,
+            single_quote: true,
+            backtick: true,
+            paren: true,
+            bracket: true,
+            brace: true,
+        }
+    }
+
+    pub const fn none() -> Self {
+        Self {
+            quote: false,
+            single_quote: false,
+            backtick: false,
+            paren: false,
+            bracket: false,
+            brace: false,
+        }
+    }
+}
+
 /// There's two types of lifetimes the TUI code needs to manage:
 /// * Across frames
 /// * Per frame
@@ -370,6 +405,9 @@ pub struct Tui {
     settling_have: i32,
     settling_want: i32,
     read_timeout: time::Duration,
+
+    /// Auto-insert closing brackets/quotes.
+    pub auto_pairs: AutoPairCharacters,
 }
 
 impl Tui {
@@ -420,6 +458,8 @@ impl Tui {
             settling_have: 0,
             settling_want: 0,
             read_timeout: time::Duration::MAX,
+
+            auto_pairs: AutoPairCharacters::all(),
         };
         Self::clean_node_path(&mut tui.mouse_down_node_path);
         Self::clean_node_path(&mut tui.focused_node_path);
@@ -2740,9 +2780,32 @@ impl<'a> Context<'a, '_> {
             write = unicode::strip_newline(&write[..end]);
         }
         if !write.is_empty() {
-            tb.write_canon(write);
-            change_preferred_column = true;
-            make_cursor_visible = true;
+            // Auto-pair brackets and quotes
+            let ap = self.tui.auto_pairs;
+            let pair: Option<&[u8]> = if write.len() == 1 {
+                match write[0] {
+                    b'"' if ap.quote => Some(b"\"\""),
+                    b'\'' if ap.single_quote => Some(b"''"),
+                    b'`' if ap.backtick => Some(b"``"),
+                    b'(' if ap.paren => Some(b"()"),
+                    b'[' if ap.bracket => Some(b"[]"),
+                    b'{' if ap.brace => Some(b"{}"),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(pair_bytes) = pair {
+                tb.write_canon(pair_bytes);
+                // Move cursor back to be between the pair
+                tb.cursor_move_delta(CursorMovement::Grapheme, -1);
+                change_preferred_column = true;
+                make_cursor_visible = true;
+            } else {
+                tb.write_canon(write);
+                change_preferred_column = true;
+                make_cursor_visible = true;
+            }
         }
 
         if change_preferred_column {

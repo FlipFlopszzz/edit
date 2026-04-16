@@ -71,12 +71,14 @@ fn run() -> apperr::Result<()> {
     localization::init();
 
     let mut state = State::new()?;
-    if handle_args(&mut state)? {
-        return Ok(());
-    }
 
+    // Load settings before handling args, which may open files
     if let Err(err) = Settings::reload() {
         state.add_error(err);
+    }
+
+    if handle_args(&mut state)? {
+        return Ok(());
     }
 
     // This will reopen stdin if it's redirected (which may fail) and switch
@@ -89,6 +91,22 @@ fn run() -> apperr::Result<()> {
     let mut vt_parser = vt::Parser::new();
     let mut input_parser = input::Parser::new();
     let mut tui = Tui::new()?;
+
+    // Apply editor settings
+    let settings = Settings::borrow();
+    let mut auto_pairs = AutoPairCharacters::none();
+    for c in settings.editor.auto_pairs() {
+        match c {
+            '"' => auto_pairs.quote = true,
+            '\'' => auto_pairs.single_quote = true,
+            '`' => auto_pairs.backtick = true,
+            '(' => auto_pairs.paren = true,
+            '[' => auto_pairs.bracket = true,
+            '{' => auto_pairs.brace = true,
+            _ => {}
+        }
+    }
+    tui.auto_pairs = auto_pairs;
 
     let _restore = setup_terminal(&mut tui, &mut state, &mut vt_parser);
 

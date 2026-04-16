@@ -282,7 +282,19 @@ impl DocumentManager {
         let buffer = TextBuffer::new_rc(false)?;
         {
             let mut tb = buffer.borrow_mut();
-            tb.set_insert_final_newline(!cfg!(windows)); // As mandated by POSIX.
+            let settings = Settings::borrow();
+            let editor = &settings.editor;
+
+            // Apply user settings or use defaults
+            let crlf = editor
+                .line_ending
+                .map_or(cfg!(windows), |le| matches!(le, crate::settings::LineEnding::Crlf));
+            tb.set_crlf(crlf);
+            tb.set_insert_final_newline(!crlf); // POSIX mandates LF
+            tb.set_word_wrap(editor.word_wrap.unwrap_or(false));
+            tb.set_indent_with_tabs(editor.indent_with_tabs.unwrap_or(false));
+            tb.set_tab_size(editor.tab_size.unwrap_or(4) as CoordType);
+
             tb.set_margin_enabled(true);
             tb.set_line_highlight_enabled(true);
         }
